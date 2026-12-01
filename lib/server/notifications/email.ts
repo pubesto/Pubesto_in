@@ -2,6 +2,7 @@ import "server-only"
 
 import nodemailer from "nodemailer"
 
+import { isGuestPlaceholderEmail } from "@/lib/guest-checkout"
 import { getEmailEnv } from "@/lib/server/env"
 
 export type EmailMessage = {
@@ -136,6 +137,11 @@ async function sendViaSmtp(message: EmailMessage): Promise<DeliveryResult> {
  * notification log and moves on.
  */
 export async function sendEmail(message: EmailMessage): Promise<DeliveryResult> {
+  // Guest checked out with a phone number only: there is no inbox to send to.
+  if (isGuestPlaceholderEmail(message.to)) {
+    return { status: "SKIPPED", error: "Customer gave no email address (phone-only guest checkout)." }
+  }
+
   const provider = resolveProvider()
 
   if (!provider) {

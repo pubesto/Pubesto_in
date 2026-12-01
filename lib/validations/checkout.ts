@@ -11,12 +11,14 @@ export const checkoutItemSchema = z.object({
 })
 
 export const checkoutInputSchema = z.object({
+  // Optional: guests may check out with just their phone number (see lib/guest-checkout.ts).
   email: z
     .string()
     .trim()
     .toLowerCase()
-    .email("Enter a valid email address.")
-    .max(254, "Enter a valid email address."),
+    .max(254, "Enter a valid email address.")
+    .refine((value) => !value || z.email().safeParse(value).success, "Enter a valid email address.")
+    .default(""),
   firstName: z.string().trim().min(1, "Enter your first name.").max(80),
   lastName: z.string().trim().max(80).default(""),
   phone: z
@@ -24,7 +26,8 @@ export const checkoutInputSchema = z.object({
     .trim()
     .min(8, "Enter a valid phone number.")
     .max(20, "Enter a valid phone number.")
-    .regex(/^[+\d\s()-]+$/, "Enter a valid phone number."),
+    .regex(/^[+\d\s()-]+$/, "Enter a valid phone number.")
+    .refine((value) => value.replace(/\D/g, "").length >= 10, "Enter a valid 10-digit mobile number."),
   address1: z.string().trim().min(3, "Enter your street address.").max(200),
   address2: z.string().trim().max(200).default(""),
   city: z.string().trim().min(1, "Enter your city.").max(100),

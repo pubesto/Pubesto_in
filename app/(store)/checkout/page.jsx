@@ -32,9 +32,9 @@ function splitName(name) {
   return { firstName: parts[0] || "", lastName: parts.slice(1).join(" ") };
 }
 
+// Guest checkout: only name, mobile, address and PIN code are needed (email is optional).
 const EMPTY_FORM = {
-  firstName: "",
-  lastName: "",
+  name: "",
   email: "",
   phone: "",
   address1: "",
@@ -49,7 +49,6 @@ export default function CheckoutPage() {
     cartItems,
     setCartItems,
     isLoggedIn,
-    isAuthLoading,
     user,
     setPaymentMethod: setStorePaymentMethod,
     getCartItemDisplayName,
@@ -92,24 +91,14 @@ export default function CheckoutPage() {
 
   const lines = useMemo(() => items.map(toCheckoutLine), [items]);
 
-  // Checkout needs an account, as before (order history, tracking, saved addresses).
-  useEffect(() => {
-    if (isAuthLoading || placed) return;
-    if (!isLoggedIn) {
-      window.location.href = `/account/login?mode=signup&redirect=${encodeURIComponent("/checkout")}`;
-    }
-  }, [isAuthLoading, isLoggedIn, placed]);
-
   const savedAddresses = useMemo(() => (Array.isArray(user?.addresses) ? user.addresses : []), [user]);
 
   const applyAddress = useCallback((address) => {
     if (!address) return;
-    const { firstName, lastName } = splitName(address.name);
     setSelectedAddressId(address.id || null);
     setForm((current) => ({
       ...current,
-      firstName: firstName || current.firstName,
-      lastName: lastName || current.lastName,
+      name: String(address.name || "").trim() || current.name,
       phone: address.phone || current.phone,
       address1: address.line1 || "",
       address2: address.line2 || "",
@@ -122,11 +111,9 @@ export default function CheckoutPage() {
   useEffect(() => {
     if (!user || prefilledRef.current) return;
     prefilledRef.current = true;
-    const { firstName, lastName } = splitName(user.name);
     setForm((current) => ({
       ...current,
-      firstName: current.firstName || firstName,
-      lastName: current.lastName || lastName,
+      name: current.name || String(user.name || "").trim(),
       email: current.email || user.email || "",
       phone: current.phone || user.phone || "",
     }));
@@ -160,11 +147,11 @@ export default function CheckoutPage() {
     };
   }, [lines, paymentMethod, promoCode, form.state]);
 
-  // Meta InitiateCheckout: once per page load, as soon as the shopper (logged in) sees a
-  // priced checkout. Reloads within 30 min are de-duplicated inside trackInitiateCheckout.
+  // Meta InitiateCheckout: once per page load, as soon as the shopper (guest or logged in)
+  // sees a priced checkout. Reloads within 30 min are de-duplicated inside trackInitiateCheckout.
   useEffect(() => {
     if (initiateCheckoutSentRef.current || placed) return;
-    if (isAuthLoading || !isLoggedIn || !items.length) return;
+    if (!items.length) return;
     if (!summary && !summaryError) return; // wait for the server price
     initiateCheckoutSentRef.current = true;
     const fallbackValue = items.reduce(
@@ -172,7 +159,7 @@ export default function CheckoutPage() {
       0
     );
     trackInitiateCheckout(items, summary?.total ?? fallbackValue);
-  }, [isAuthLoading, isLoggedIn, items, summary, summaryError, placed]);
+  }, [items, summary, summaryError, placed]);
 
   function update(field) {
     return (event) => {
@@ -187,8 +174,8 @@ export default function CheckoutPage() {
   }
 
   function validate() {
-    if (!form.firstName.trim()) return "Enter your first name.";
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return "Enter a valid email address.";
+    if (!form.name.trim()) return "Enter your full name.";
+    if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return "Enter a valid email address, or leave it empty.";
     if (form.phone.replace(/\D/g, "").length < 10) return "Enter a valid 10-digit mobile number.";
     if (form.address1.trim().length < 3) return "Enter your house / street address.";
     if (!form.city.trim()) return "Enter your city.";
@@ -237,8 +224,12 @@ export default function CheckoutPage() {
     setFormError("");
     setIsPlacing(true);
 
+    const { firstName, lastName } = splitName(form.name);
     const payload = {
       ...form,
+      firstName,
+      lastName,
+      email: form.email.trim(),
       phone: form.phone.replace(/[^\d+]/g, ""),
       country: "India",
       shippingMethod: "standard",
@@ -281,8 +272,8 @@ export default function CheckoutPage() {
           description: "Order payment",
           order_id: rzp.razorpayOrderId,
           prefill: {
-            name: `${form.firstName} ${form.lastName}`.trim(),
-            email: form.email,
+            name: form.name.trim(),
+            email: form.email.trim() || undefined,
             contact: payload.phone,
           },
           theme: { color: "#006994" },
@@ -331,12 +322,17 @@ export default function CheckoutPage() {
             {placed.paymentMethod === "cod" ? " · Pay on delivery" : " · Paid online"}
           </p>
           <p className="pb-checkout-muted">
-            We&apos;ve sent the details to {form.email}. You can track it any time from your account.
+            {form.email.trim()
+              ? `We've sent the details to ${form.email.trim()}`
+              : `We'll send order updates on WhatsApp to ${form.phone}`}
+            {isLoggedIn ? ". You can track it any time from your account." : "."}
           </p>
           <div className="pb-checkout-done-actions">
-            <Link className="pb-btn pb-btn-primary" href="/account?tab=orders" prefetch={false}>
-              View my orders
-            </Link>
+            {isLoggedIn ? (
+              <Link className="pb-btn pb-btn-primary" href="/account?tab=orders" prefetch={false}>
+                View my orders
+              </Link>
+            ) : null}
             <Link className="pb-btn pb-btn-outline" href="/shop" prefetch={false}>
               Continue shopping
             </Link>
@@ -395,24 +391,18 @@ export default function CheckoutPage() {
             <div className="pb-form">
               <div className="pb-checkout-row">
                 <label className="pb-field">
-                  <span>First name</span>
-                  <input className="pb-input" autoComplete="given-name" value={form.firstName} onChange={update("firstName")} required />
+                  <span>Full name</span>
+                  <input className="pb-input" autoComplete="name" value={form.name} onChange={update("name")} required />
                 </label>
-                <label className="pb-field">
-                  <span>Last name</span>
-                  <input className="pb-input" autoComplete="family-name" value={form.lastName} onChange={update("lastName")} />
-                </label>
-              </div>
-              <div className="pb-checkout-row">
                 <label className="pb-field">
                   <span>Mobile number</span>
                   <input className="pb-input" type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={update("phone")} placeholder="10-digit mobile" required />
                 </label>
-                <label className="pb-field">
-                  <span>Email</span>
-                  <input className="pb-input" type="email" autoComplete="email" value={form.email} onChange={update("email")} required />
-                </label>
               </div>
+              <label className="pb-field">
+                <span>Email (optional, for order updates)</span>
+                <input className="pb-input" type="email" autoComplete="email" value={form.email} onChange={update("email")} />
+              </label>
               <label className="pb-field">
                 <span>House no., building, street</span>
                 <input className="pb-input" autoComplete="address-line1" value={form.address1} onChange={update("address1")} required />

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronRight, PartyPopper, ShieldCheck, ShoppingBag, Truck, X, Zap } from "lucide-react";
 import { useStore } from "./StoreContext";
@@ -64,12 +64,10 @@ export default function CartDrawer() {
     cartFinalTotal,
     updateCartQuantity,
     checkout,
-    isLoggedIn,
     getCartItemTotalPrice,
     getCartItemTotalOldPrice,
     getCartItemDisplayName,
   } = useStore();
-  const router = useRouter();
   const pathname = usePathname();
   const [isCheckingOut, setIsCheckingOut] = useState(false);
 
@@ -97,12 +95,8 @@ export default function CartDrawer() {
   const productSavings = Math.max(0, mrpTotal - cartTotal);
   const totalSavings = productSavings + prepaidDiscountAmount;
 
+  // Guest checkout: no login needed, straight to the address and payment step.
   async function handleCheckout() {
-    if (!isLoggedIn) {
-      setIsCartOpen(false);
-      router.push(`/account/login?mode=signup&redirect=${encodeURIComponent("/cart")}`);
-      return;
-    }
     setIsCheckingOut(true);
     try {
       await checkout({ items: cartItems, amount: cartTotal, paymentMethod });
@@ -271,7 +265,7 @@ export default function CartDrawer() {
                         <small>Total</small>
                       </span>
                       <span>
-                        {isCheckingOut ? "Processing..." : isLoggedIn ? "Proceed to pay" : "Login to checkout"} <ChevronRight size={20} />
+                        {isCheckingOut ? "Processing..." : "Proceed to pay"} <ChevronRight size={20} />
                       </span>
                     </button>
                   </div>

@@ -6,6 +6,7 @@ import { markRecordingConverted } from "@/lib/server/analytics/recordings"
 import { getCurrentUser } from "@/lib/server/dal/auth"
 import { calculateGst } from "@/lib/server/dal/taxes"
 import { getPrisma } from "@/lib/server/db"
+import { guestEmailForPhone, indianMobileDigits } from "@/lib/guest-checkout"
 import { clearUserCart, resolveCartLines } from "@/lib/server/services/cart"
 import type { CheckoutInput } from "@/lib/validations/checkout"
 
@@ -408,6 +409,49 @@ async function priceCheckout(tx: Prisma.TransactionClient, input: CheckoutInput,
 }
 
 /**
+ * Finds the account for a guest checkout by email, or by phone when no email was given,
+ * and creates one if none exists. The shopper is not signed in: matching an existing
+ * account only attaches the order to it, exactly as ordering with that email did before.
+ */
+async function findOrCreateCustomer(
+  tx: Prisma.TransactionClient,
+  input: CheckoutInput,
+  name: string,
+): Promise<{ id: string }> {
+  const email = input.email.trim().toLowerCase()
+  if (email) {
+    const byEmail = await tx.user.findFirst({
+      where: { email: { equals: email, mode: "insensitive" } },
+      select: { id: true },
+    })
+    if (byEmail) return byEmail
+  } else {
+    const mobile = indianMobileDigits(input.phone)
+    if (mobile.length === 10) {
+      const byPhone = await tx.user.findFirst({
+        where: { phone: { endsWith: mobile } },
+        orderBy: { createdAt: "asc" },
+        select: { id: true },
+      })
+      if (byPhone) return byPhone
+    }
+  }
+
+  const accountEmail = email || guestEmailForPhone(input.phone)
+  return tx.user.upsert({
+    where: { email: accountEmail },
+    update: {},
+    create: {
+      name: name || "Customer",
+      email: accountEmail,
+      emailVerified: false,
+      phone: input.phone,
+    },
+    select: { id: true },
+  })
+}
+
+/**
  * Turns a storefront checkout submission into a real order. Prices, tax,
  * discounts and stock are all resolved from the database inside one
  * transaction; the client-supplied totals are ignored.
@@ -446,17 +490,16 @@ export async function placeStorefrontOrder(
       phone: input.phone,
     }
 
-    const customerUser =
-      user ??
-      (await tx.user.findFirst({
-        where: { email: { equals: input.email.trim(), mode: "insensitive" } },
-        select: { id: true },
-      }))
+    // Guests (not logged in) get an account in the background, so the order still has a
+    // customer, saved address and history if they sign in later.
+    const customerUser = user ?? (await findOrCreateCustomer(tx, input, customerName))
+    // Phone-only guests get a stand-in email that never receives mail (lib/guest-checkout.ts).
+    const orderEmail = input.email || (user ? user.email : "") || guestEmailForPhone(input.phone)
 
     const order = await tx.order.create({
       data: {
         userId: customerUser?.id ?? null,
-        email: input.email,
+        email: orderEmail,
         phone: input.phone,
         status: options?.status ?? "PENDING",
         paymentStatus: options?.paymentStatus ?? "UNPAID",

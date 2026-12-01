@@ -158,7 +158,7 @@ export async function createRazorpayOrderAction(input: unknown): Promise<CreateR
       amountInRupees: summary.total,
       receipt: `pubesto_${Date.now()}`,
       notes: {
-        email: data.email,
+        email: data.email || "",
         phone: data.phone,
         customer: `${data.firstName} ${data.lastName}`.trim(),
       },

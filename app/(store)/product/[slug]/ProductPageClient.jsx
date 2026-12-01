@@ -238,7 +238,6 @@ function ProductPageContent() {
     checkout,
     getProductId,
     products,
-    isLoggedIn,
     isAuthLoading,
     paymentMethod,
   } = useStore();
@@ -321,9 +320,9 @@ function ProductPageContent() {
     };
   }, [product?.slug]);
 
-  // Resume a "Buy now" that was interrupted by login/signup.
+  // Resume a "Buy now" link (?buy_now=true), e.g. one saved from before guest checkout.
   useEffect(() => {
-    if (isAuthLoading || !isLoggedIn || !product) return;
+    if (isAuthLoading || !product) return;
     const params = new URLSearchParams(window.location.search);
     if (params.get("buy_now") !== "true") return;
     const qty = parseInt(params.get("qty") || "1", 10);
@@ -336,7 +335,7 @@ function ProductPageContent() {
     }
     window.history.replaceState(null, "", window.location.pathname);
     handleBuyNow(qty, colorParam || selectedColorName);
-  }, [isAuthLoading, isLoggedIn, product?.slug]);
+  }, [isAuthLoading, product?.slug]);
 
   const listable = useMemo(() => getListableProducts(products), [products]);
   const related = useMemo(() => {
@@ -412,12 +411,7 @@ function ProductPageContent() {
     const qty = overrideQty ?? quantity;
     const colorName = overrideColor ?? selectedColorName;
 
-    if (!isLoggedIn) {
-      const redirect = `${window.location.pathname}?buy_now=true&qty=${qty}&color=${encodeURIComponent(colorName)}`;
-      window.location.href = `/account/login?mode=signup&redirect=${encodeURIComponent(redirect)}`;
-      return;
-    }
-
+    // Guest checkout: no login needed, straight to the address and payment step.
     setIsBuyingNow(true);
     try {
       const productToBuy = colorName ? { ...product, selectedColor: colorName } : product;

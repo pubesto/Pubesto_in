@@ -3,6 +3,7 @@ import "server-only"
 import { cookies, headers } from "next/headers"
 
 import { formatOrderReference } from "@/lib/checkout-rules"
+import { isGuestPlaceholderEmail } from "@/lib/guest-checkout"
 import { getPrisma } from "@/lib/server/db"
 import { isMetaCapiConfigured, sendMetaEvent } from "@/lib/meta-capi"
 
@@ -186,7 +187,7 @@ export async function sendPurchaseEvent(orderId: string, context: MetaBrowserCon
         userAgent: context.userAgent,
         fbp: context.fbp,
         fbc: context.fbc,
-        email: order.email,
+        email: isGuestPlaceholderEmail(order.email) ? undefined : order.email,
         phone: indianPhone(order.phone),
         firstName: address.firstName,
         lastName: address.lastName,
