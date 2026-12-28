@@ -4,7 +4,7 @@ import { getPrisma } from "@/lib/server/db"
 import { getRazorpayEnv } from "@/lib/server/env"
 import { notifyOrderEvent } from "@/lib/server/notifications"
 import { readSavedMetaContext, sendPurchaseEvent } from "@/lib/server/meta-purchase"
-import { placeStorefrontOrder } from "@/lib/server/services/checkout"
+import { placeStorefrontOrder, razorpayPlacementOptions } from "@/lib/server/services/checkout"
 import { verifyWebhookSignature } from "@/lib/server/services/razorpay"
 import { checkoutInputSchema } from "@/lib/validations/checkout"
 
@@ -42,11 +42,13 @@ export async function POST(req: NextRequest) {
     const prisma = getPrisma()
     const order = await prisma.order.findUnique({
       where: { razorpayOrderId },
-      select: { id: true, status: true, paymentStatus: true },
+      select: { id: true, status: true, paymentStatus: true, paymentMethod: true },
     })
 
     if (order) {
-      if (order.paymentStatus !== "PAID") {
+      // A cash-on-delivery order is created only after its advance is paid, so the
+      // payment is already recorded; the rest is collected on delivery.
+      if (order.paymentStatus !== "PAID" && order.paymentMethod !== "COD") {
         await prisma.order.update({
           where: { id: order.id },
           data: {
@@ -63,16 +65,16 @@ export async function POST(req: NextRequest) {
     const pending = await prisma.pendingCheckout.findUnique({ where: { razorpayOrderId } })
     if (!pending) return NextResponse.json({ status: "ok" })
 
-    const placed = await placeStorefrontOrder(checkoutInputSchema.parse(pending.payload), {
-      status: "CONFIRMED",
-      paymentStatus: "PAID",
-      paymentMethod: "RAZORPAY",
-      paymentDetails: {
-        razorpayOrderId,
-        razorpayPaymentId: razorpayPaymentId ?? undefined,
-        paidAt: new Date().toISOString(),
-      },
-    })
+    const checkout = checkoutInputSchema.parse(pending.payload)
+    // Prepaid: paid in full. Cash on delivery: the advance was paid, the rest is due on delivery.
+    const placed = await placeStorefrontOrder(
+      checkout,
+      razorpayPlacementOptions(
+        checkout,
+        { razorpayOrderId, razorpayPaymentId: razorpayPaymentId ?? undefined, paidAt: new Date().toISOString() },
+        Number(pending.amount),
+      ),
+    )
     await prisma.pendingCheckout.deleteMany({ where: { razorpayOrderId } })
     await notifyOrderEvent(placed.id, "ORDER_PLACED", { notifyAdmin: true })
     // The shopper closed the tab after paying, so no browser Purchase was sent: send it here.

@@ -83,10 +83,34 @@ function DeliveryEstimate() {
   );
 }
 
+// Cash on delivery wording for one product (Admin → product → Cash on delivery).
+function codDescription(product) {
+  if (!product?.codEnabled) return null;
+  return product.codAdvance > 0
+    ? `Cash on delivery available: pay ₹${Number(product.codAdvance).toLocaleString("en-IN")} online now and the rest on delivery.`
+    : "Cash on delivery available: pay when your order arrives.";
+}
+
+function productFaqs(product) {
+  const cod = codDescription(product);
+  return PRODUCT_FAQS.map((item) =>
+    item.q === COD_FAQ_QUESTION
+      ? {
+          ...item,
+          a: cod
+            ? `${cod} Prepaid orders get an extra 10% off.`
+            : "Not for this product. Pay securely online with UPI, cards or netbanking and get an extra 10% off.",
+        }
+      : item
+  );
+}
+
+const COD_FAQ_QUESTION = "Is cash on delivery available?";
+
 const PRODUCT_FAQS = [
   {
-    q: "Is cash on delivery available?",
-    a: "No, we are a prepaid-only store. Pay securely online with UPI, cards or netbanking and get an extra 10% off.",
+    q: COD_FAQ_QUESTION,
+    a: "",
   },
   {
     q: "How long does delivery take?",
@@ -588,7 +612,7 @@ function ProductPageContent() {
                 <ul className="pb-highlights">
                   <li><Truck size={17} /> Delivered within 5–7 business days after dispatch. Free shipping above ₹500, otherwise ₹70.</li>
                   <li><RotateCcw size={17} /> Return eligible items within 7 days of delivery. <Link href="/refund-return-policy" style={{ color: "var(--pb-sea)", fontWeight: 700 }}>Policy</Link></li>
-                  <li><Tag size={17} /> Pay online with UPI, cards or netbanking and get an extra 10% off.</li>
+                  <li><Tag size={17} /> {codDescription(product) ? `${codDescription(product)} Prepaid orders get an extra 10% off.` : "Pay online with UPI, cards or netbanking and get an extra 10% off."}</li>
                 </ul>
               </div>
             </details>
@@ -739,7 +763,7 @@ function ProductPageContent() {
           </div>
         </div>
         <div className="pb-panel" style={{ padding: "4px 20px" }}>
-          {PRODUCT_FAQS.map((item) => (
+          {productFaqs(product).map((item) => (
             <details key={item.q} className="pb-acc">
               <summary>
                 <span style={{ display: "inline-flex", gap: 10, alignItems: "center" }}>

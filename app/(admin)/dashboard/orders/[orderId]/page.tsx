@@ -52,9 +52,16 @@ function formatDate(value: string) {
 
 function paymentLabel(order: { status: string; paymentStatus: string; paymentMethod: string | null }) {
   if (order.paymentStatus === "REFUNDED") return "Refunded"
-  if (order.status === "CANCELLED") return order.paymentStatus === "PAID" ? "Refund due" : "Voided"
+  if (order.status === "CANCELLED") {
+    return order.paymentStatus === "PAID" || order.paymentStatus === "PARTIALLY_PAID" ? "Refund due" : "Voided"
+  }
   if (order.paymentStatus === "PAID") return "Paid"
+  if (order.paymentStatus === "PARTIALLY_PAID") return "Advance paid · rest on delivery"
   return order.paymentMethod === "COD" ? "Cash on delivery · due" : "Payment pending"
+}
+
+function inr(value: number) {
+  return `₹${value.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
 }
 
 function fulfillmentLabel(status: "PENDING" | "CONFIRMED" | "FULFILLED" | "CANCELLED") {
@@ -433,6 +440,20 @@ export default async function OrderDetailPage({
                             : order.paymentMethod || "Standard"}
                         </dd>
                       </div>
+                      {order.paymentMethod === "COD" && order.codAdvancePaid > 0 ? (
+                        <>
+                          <div className="flex items-center justify-between gap-3">
+                            <dt className="text-black/60">Advance paid online</dt>
+                            <dd className="font-medium text-emerald-800">{inr(order.codAdvancePaid)}</dd>
+                          </div>
+                          <div className="flex items-center justify-between gap-3">
+                            <dt className="text-black/60">To collect on delivery</dt>
+                            <dd className="font-semibold text-black">
+                              {order.paymentStatus === "PAID" ? "Collected" : inr(Math.max(0, order.total - order.codAdvancePaid))}
+                            </dd>
+                          </div>
+                        </>
+                      ) : null}
                       {order.paymentDetails?.razorpayPaymentId && (
                         <div className="flex flex-col gap-1 border-t border-black/5 pt-2 text-xs">
                           <dt className="text-black/50">Razorpay Payment ID</dt>
@@ -464,6 +485,10 @@ export default async function OrderDetailPage({
                         {order.paymentStatus === "PAID" ? (
                           <p className="mt-2 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-900">
                             Paid online — refund it from the Razorpay dashboard.
+                          </p>
+                        ) : order.paymentStatus === "PARTIALLY_PAID" ? (
+                          <p className="mt-2 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-900">
+                            {inr(order.codAdvancePaid)} cash on delivery advance was paid online — refund it from the Razorpay dashboard.
                           </p>
                         ) : null}
                       </div>

@@ -83,6 +83,9 @@ export type StorefrontProduct = {
   /** Admin → product → Search engine listing; empty = fall back to title/description. */
   seoTitle: string
   seoDescription: string
+  /** Admin → product → Cash on delivery: COD allowed, and the advance per unit paid online. */
+  codEnabled: boolean
+  codAdvance: number
 }
 
 export type StorefrontCategory = {
@@ -174,6 +177,8 @@ async function loadCatalog() {
         details: true,
         pageContent: true,
         createdAt: true,
+        codEnabled: true,
+        codAdvanceAmount: true,
         category: { select: { name: true, status: true, visible: true } },
         images: { orderBy: { position: "asc" }, select: { objectKey: true } },
         variants: {
@@ -310,6 +315,8 @@ async function loadCatalog() {
         videoUrl: content.videoUrl || null,
         seoTitle: content.seoTitle,
         seoDescription: content.seoDescription,
+        codEnabled: row.codEnabled,
+        codAdvance: Number(row.codAdvanceAmount),
       }
     })
 

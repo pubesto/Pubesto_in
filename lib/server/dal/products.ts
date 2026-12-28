@@ -44,6 +44,9 @@ export type AdminProductListItem = {
   minimumPrice: string | null
   image: { url: string | null; altText: string | null } | null
   updatedAt: string
+  /** Cash on delivery allowed, and the advance per unit paid online (0 = none). */
+  codEnabled: boolean
+  codAdvanceAmount: number
 }
 
 export type AdminProductDetail = {
@@ -63,6 +66,8 @@ export type AdminProductDetail = {
   taxRate: number
   hsnCode: string
   isTaxExempt: boolean
+  codEnabled: boolean
+  codAdvanceAmount: number
   images: {
     id: string
     objectKey: string
@@ -265,6 +270,8 @@ export async function listProductsForAdmin(): Promise<AdminProductListItem[]> {
       tags: true,
       vendor: true,
       updatedAt: true,
+      codEnabled: true,
+      codAdvanceAmount: true,
       category: {
         select: {
           name: true,
@@ -326,6 +333,8 @@ export async function listProductsForAdmin(): Promise<AdminProductListItem[]> {
           }
         : null,
       updatedAt: product.updatedAt.toISOString(),
+      codEnabled: product.codEnabled,
+      codAdvanceAmount: Number(product.codAdvanceAmount),
     }
   })
 }
@@ -382,6 +391,8 @@ export async function getProductForAdmin(
       taxRate: true,
       hsnCode: true,
       isTaxExempt: true,
+      codEnabled: true,
+      codAdvanceAmount: true,
       createdAt: true,
       updatedAt: true,
       category: { select: { id: true, name: true } },
@@ -429,6 +440,8 @@ export async function getProductForAdmin(
     taxRate: product.taxRate ? Number(product.taxRate) : 18,
     hsnCode: product.hsnCode ?? "",
     isTaxExempt: product.isTaxExempt ?? false,
+    codEnabled: product.codEnabled,
+    codAdvanceAmount: Number(product.codAdvanceAmount),
     images: product.images.map((image) => ({
       id: image.id,
       objectKey: image.objectKey,

@@ -137,8 +137,25 @@ export const productInputSchema = z
     taxRate: z.number().min(0).max(100).optional().default(18),
     hsnCode: z.string().trim().optional().default(""),
     isTaxExempt: z.boolean().optional().default(false),
+    // Cash on delivery (Admin → product). Optional so callers that don't send them
+    // (e.g. CSV import) leave the current settings untouched.
+    codEnabled: z.boolean().optional(),
+    /** Amount per unit the shopper pays online up front on a COD order (0 = nothing). */
+    codAdvanceAmount: z
+      .number()
+      .min(0, "The advance can't be negative.")
+      .max(1_000_000)
+      .transform((value) => Math.round(value * 100) / 100)
+      .optional(),
   })
   .superRefine((value, context) => {
+    if (value.codAdvanceAmount !== undefined && value.codAdvanceAmount > value.price) {
+      context.addIssue({
+        code: "custom",
+        path: ["codAdvanceAmount"],
+        message: "The COD advance can't be more than the price.",
+      })
+    }
     if (
       value.compareAtPrice !== null &&
       value.compareAtPrice < value.price

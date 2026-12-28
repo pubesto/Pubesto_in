@@ -33,6 +33,8 @@ export type OrderSnapshot = {
   tax: number
   total: number
   paymentMethod: string | null
+  /** Advance paid online on a cash-on-delivery order. */
+  codAdvancePaid?: number
   shippingMethod: string | null
   createdAt: Date
   items: OrderSnapshotItem[]
@@ -82,9 +84,13 @@ function formatDate(date: Date) {
   })
 }
 
-function paymentLabel(method: string | null) {
+function paymentLabel(method: string | null, order?: { total: number; codAdvancePaid?: number }) {
   const value = (method ?? "").trim().toUpperCase()
   if (!value) return "—"
+  if (value === "COD" && order?.codAdvancePaid && order.codAdvancePaid > 0) {
+    const due = Math.max(0, order.total - order.codAdvancePaid)
+    return `Cash on delivery: ${formatMoney(order.codAdvancePaid)} paid online, ${formatMoney(due)} due on delivery`
+  }
   if (value === "COD") return "Cash on delivery"
   if (value === "RAZORPAY" || value === "PREPAID") return "Paid online"
   return method!.trim()
@@ -367,7 +373,7 @@ ${step ? progressTracker(step) : ""}
 ${detailsBox([
   ["Order", `<strong>${number}</strong>`],
   ["Placed on", formatDate(order.createdAt)],
-  ["Payment", escapeHtml(paymentLabel(order.paymentMethod))],
+  ["Payment", escapeHtml(paymentLabel(order.paymentMethod, order))],
   ...(hasTracking
     ? ([
         ["Courier", order.courier ? escapeHtml(order.courier) : null],
@@ -387,7 +393,7 @@ ${greetingName}
 ${intro}
 
 Order ${number} · ${formatDate(order.createdAt)}
-Payment: ${paymentLabel(order.paymentMethod)}
+Payment: ${paymentLabel(order.paymentMethod, order)}
 ${hasTracking ? `Courier: ${order.courier ?? "—"}\nTracking no.: ${order.trackingNumber ?? "—"}\n` : ""}
 ${itemsText(order)}
 ${addressLines(order.shippingAddress).length ? `\nDelivering to:\n${addressLines(order.shippingAddress).join("\n")}\n` : ""}
@@ -417,7 +423,7 @@ export function renderAdminOrderEmail(
       ["Customer", `<strong>${escapeHtml(order.customerName || order.email)}</strong>`],
       ["Email", `<a href="mailto:${escapeHtml(order.email)}" style="color:${SEA};text-decoration:none;">${escapeHtml(order.email)}</a>`],
       ["Phone", order.phone ? escapeHtml(order.phone) : null],
-      ["Payment", escapeHtml(paymentLabel(order.paymentMethod))],
+      ["Payment", escapeHtml(paymentLabel(order.paymentMethod, order))],
       ["Shipping", order.shippingMethod ? escapeHtml(order.shippingMethod) : null],
     ]).replace("margin:20px 0 0;", "margin:0;")}
 ${sectionTitle("Items")}
@@ -428,7 +434,7 @@ ${button(dashboardUrl, "Open in dashboard")}`,
 
   const text = `${heading}
 Customer: ${order.customerName || order.email} (${order.email}${order.phone ? `, ${order.phone}` : ""})
-Payment: ${paymentLabel(order.paymentMethod)}
+Payment: ${paymentLabel(order.paymentMethod, order)}
 
 ${itemsText(order)}
 

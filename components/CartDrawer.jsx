@@ -59,15 +59,31 @@ export default function CartDrawer() {
     cartTotal,
     paymentMethod,
     setPaymentMethod,
-    prepaidDiscountAmount,
+    prepaidDiscountPercent,
     cartShippingFee,
-    cartFinalTotal,
     updateCartQuantity,
     checkout,
     getCartItemTotalPrice,
     getCartItemTotalOldPrice,
     getCartItemDisplayName,
+    products,
   } = useStore();
+
+  // Cash on delivery only when every item allows it (Admin → product → Cash on delivery).
+  // Saved carts may hold old product copies, so read the live catalogue.
+  const liveCartProducts = cartItems.map(
+    (item) => products.find((p) => p.slug === item.product?.slug || p.id === item.product?.id) || item.product || {}
+  );
+  const codAvailable = cartItems.length > 0 && liveCartProducts.every((product) => product.codEnabled);
+  const codAdvance = cartItems.reduce(
+    (sum, item, index) => sum + (Number(liveCartProducts[index].codAdvance) || 0) * (Number(item.quantity) || 1),
+    0
+  );
+  const selectedPaymentMethod = paymentMethod === "cod" && !codAvailable ? "prepaid" : paymentMethod;
+  // Same rules as the store context, but for the method actually shown as selected.
+  const prepaidDiscountAmount =
+    selectedPaymentMethod === "prepaid" ? Math.round((cartTotal * prepaidDiscountPercent) / 100) : 0;
+  const cartFinalTotal = Math.max(0, cartTotal - prepaidDiscountAmount + cartShippingFee);
   const pathname = usePathname();
   const [isCheckingOut, setIsCheckingOut] = useState(false);
 
@@ -99,7 +115,7 @@ export default function CartDrawer() {
   async function handleCheckout() {
     setIsCheckingOut(true);
     try {
-      await checkout({ items: cartItems, amount: cartTotal, paymentMethod });
+      await checkout({ items: cartItems, amount: cartTotal, paymentMethod: selectedPaymentMethod });
     } finally {
       setIsCheckingOut(false);
     }
@@ -203,23 +219,27 @@ export default function CartDrawer() {
                       <div className="pb-pay-options">
                         <button
                           type="button"
-                          className={`pb-pay-option ${paymentMethod === "prepaid" ? "is-active" : ""}`}
+                          className={`pb-pay-option ${selectedPaymentMethod === "prepaid" ? "is-active" : ""}`}
                           onClick={() => setPaymentMethod("prepaid")}
                         >
                           <span className="pb-pay-flag">10% OFF</span>
                           <strong>Pay online</strong>
                           <small>UPI, cards &amp; netbanking</small>
                         </button>
-                        {/* Cash on delivery is turned off for now. Uncomment to bring it back.
-                        <button
-                          type="button"
-                          className={`pb-pay-option ${paymentMethod === "cod" ? "is-active" : ""}`}
-                          onClick={() => setPaymentMethod("cod")}
-                        >
-                          <strong>Cash on delivery</strong>
-                          <small>Standard price</small>
-                        </button>
-                        */}
+                        {codAvailable ? (
+                          <button
+                            type="button"
+                            className={`pb-pay-option ${selectedPaymentMethod === "cod" ? "is-active" : ""}`}
+                            onClick={() => setPaymentMethod("cod")}
+                          >
+                            <strong>Cash on delivery</strong>
+                            <small>
+                              {codAdvance > 0
+                                ? `Pay ${formatINR(codAdvance)} now, rest on delivery`
+                                : "Pay when it arrives"}
+                            </small>
+                          </button>
+                        ) : null}
                       </div>
                     </div>
 

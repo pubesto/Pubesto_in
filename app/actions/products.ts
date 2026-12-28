@@ -9,6 +9,7 @@ import {
   duplicateProduct,
   deleteProducts,
   updateProduct,
+  updateProductsCod,
   updateProductsStatus,
 } from "@/lib/server/services/products"
 import { productInputSchema } from "@/lib/validations/product"
@@ -164,6 +165,33 @@ export async function updateProductsStatusAction(
     }
 
     return { success: false, message: "The selected products could not be updated." }
+  }
+}
+
+/** Admin → Products list: the cash on delivery on/off switch for one or more products. */
+export async function updateProductsCodAction(productIds: unknown, codEnabled: unknown) {
+  const ids = z.array(z.string().trim().min(1)).min(1).max(100).safeParse(productIds)
+  const enabled = z.boolean().safeParse(codEnabled)
+
+  if (!ids.success || !enabled.success) {
+    return { success: false, message: "Select products to update." }
+  }
+
+  try {
+    const updated = await updateProductsCod([...new Set(ids.data)], enabled.data)
+    // The storefront catalog (cart, product pages, checkout) is loaded in the store layout.
+    revalidatePath("/", "layout")
+    revalidatePath("/dashboard/products")
+    return { success: true, count: updated.count }
+  } catch (error) {
+    if (error instanceof Error && error.message === "Unauthorized") {
+      return { success: false, message: "Sign in to continue." }
+    }
+    if (error instanceof Error && (error.message === "Forbidden" || error.message === "SuperAdminRequired" || error.message.startsWith("PermissionDenied:"))) {
+      return { success: false, message: "Administrator access is required." }
+    }
+
+    return { success: false, message: "Cash on delivery could not be updated." }
   }
 }
 

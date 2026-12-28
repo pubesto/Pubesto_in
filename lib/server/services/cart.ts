@@ -22,6 +22,8 @@ export type ResolvedCartLine = {
     taxRate: Prisma.Decimal | null
     hsnCode: string | null
     isTaxExempt: boolean
+    codEnabled: boolean
+    codAdvanceAmount: Prisma.Decimal
   } | null
   variant: VariantRow | null
   reason?: string
@@ -68,6 +70,8 @@ export async function resolveCartLines(
       taxRate: true,
       hsnCode: true,
       isTaxExempt: true,
+      codEnabled: true,
+      codAdvanceAmount: true,
       variants: {
         orderBy: { createdAt: "asc" },
         select: {
