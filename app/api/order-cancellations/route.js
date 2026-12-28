@@ -99,7 +99,8 @@ export async function POST(request) {
     await cancelOrdersWithoutPermissionCheck([order.id], `Customer: ${body.reason}${reasonText ? ` — ${reasonText}` : ""}`);
 
     const now = new Date().toISOString();
-    const prepaid = order.paymentStatus === "PAID";
+    // Paid online in full, or a cash on delivery order whose advance was paid online.
+    const prepaid = order.paymentStatus === "PAID" || order.paymentStatus === "PARTIALLY_PAID";
     const row = await prisma.orderCancellation.create({
       data: {
         id: newId(),

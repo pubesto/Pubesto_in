@@ -11,6 +11,7 @@ import {
   GripVertical,
   ImagePlus,
   LoaderCircle,
+  Banknote,
   Pencil,
   Receipt,
   Tag,
@@ -27,6 +28,7 @@ import {
 } from "@/components/admin-dashboard/product-additional-details-section"
 import { ProductOrganizationFields } from "@/components/admin-dashboard/product-organization-fields"
 import { ProductStorefrontSection } from "@/components/admin-dashboard/product-storefront-section"
+import { Switch } from "@/components/ui/switch"
 import {
 
   type DiscountCodeOption,
@@ -82,6 +84,9 @@ export type ProductEditorInitialProduct = {
   taxRate?: string
   hsnCode?: string
   isTaxExempt?: boolean
+  /** Cash on delivery allowed for this product, and the advance per unit paid online. */
+  codEnabled?: boolean
+  codAdvanceAmount?: string
 }
 
 type UploadInstruction = {
@@ -181,6 +186,10 @@ export function ProductEditor({
   const [taxRate, setTaxRate] = useState<number>(initialProduct?.taxRate ? Number(initialProduct.taxRate) : 12)
   const [hsnCode, setHsnCode] = useState<string>(initialProduct?.hsnCode ?? "")
   const [isTaxExempt, setIsTaxExempt] = useState<boolean>(initialProduct?.isTaxExempt ?? false)
+  const [codEnabled, setCodEnabled] = useState<boolean>(initialProduct?.codEnabled ?? false)
+  const [codAdvanceAmount, setCodAdvanceAmount] = useState<string>(
+    initialProduct?.codAdvanceAmount && Number(initialProduct.codAdvanceAmount) > 0 ? initialProduct.codAdvanceAmount : "",
+  )
   const [details, setDetails] = useState<ProductDetailDraft[]>(() =>
     (initialProduct?.details ?? []).map((detail) => ({
       name: toAdminUppercase(detail.name),
@@ -414,6 +423,8 @@ export function ProductEditor({
         taxRate,
         hsnCode,
         isTaxExempt,
+        codEnabled,
+        codAdvanceAmount: codAdvanceAmount.trim() === "" ? 0 : Number(codAdvanceAmount),
       }
       const result = initialProduct
         ? await updateProductAction(initialProduct.id, input)
@@ -801,6 +812,63 @@ export function ProductEditor({
                     )}
                   </>
                 )}
+              </div>
+            </Card>
+
+            <Card
+              title="Cash on delivery"
+              className="mt-4"
+              actions={
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-black/70">
+                  <span>{codEnabled ? "On" : "Off"}</span>
+                  <Switch
+                    checked={codEnabled}
+                    onCheckedChange={(checked) => {
+                      setCodEnabled(checked)
+                      markChanged()
+                    }}
+                    aria-label="Allow cash on delivery for this product"
+                  />
+                </label>
+              }
+            >
+              <div className="grid gap-3 px-4 pb-4">
+                <p className="flex items-start gap-2 text-xs text-black/60">
+                  <Banknote className="mt-px size-3.5 shrink-0 text-black/50" />
+                  {codEnabled
+                    ? "Shoppers can choose cash on delivery at checkout, as long as every item in their order allows it."
+                    : "Off: shoppers must pay online for this product."}
+                </p>
+                {codEnabled ? (
+                  <label className="grid gap-1.5 text-sm text-black/75 sm:max-w-sm">
+                    <span>Advance to pay online (per unit)</span>
+                    <span className="relative block">
+                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-black/60">₹</span>
+                      <input
+                        aria-label="Cash on delivery advance per unit"
+                        inputMode="decimal"
+                        value={codAdvanceAmount}
+                        onChange={(event) => {
+                          setCodAdvanceAmount(event.target.value)
+                          markChanged()
+                        }}
+                        placeholder="0 (nothing up front)"
+                        aria-invalid={Boolean(errorFor(fieldErrors, "codAdvanceAmount"))}
+                        className={`${inputClass} pl-7`}
+                      />
+                    </span>
+                    <span className="text-xs text-black/50">
+                      Paid with Razorpay when the order is placed, e.g. ₹50 or ₹100. The rest is collected in cash on delivery. Leave empty or 0 for no advance.
+                    </span>
+                    {parseFloat(codAdvanceAmount) > 0 && parseFloat(price) > 0 && parseFloat(codAdvanceAmount) <= parseFloat(price) ? (
+                      <span className="text-xs text-emerald-800">
+                        For one unit: ₹{parseFloat(codAdvanceAmount).toLocaleString("en-IN")} online now, ₹
+                        {(parseFloat(price) - parseFloat(codAdvanceAmount)).toLocaleString("en-IN", { maximumFractionDigits: 2 })} on delivery (before shipping and discounts).
+                      </span>
+                    ) : null}
+                    {errorFor(fieldErrors, "codAdvanceAmount") ? <span className="text-xs text-red-700">{errorFor(fieldErrors, "codAdvanceAmount")}</span> : null}
+                  </label>
+                ) : null}
               </div>
             </Card>
 

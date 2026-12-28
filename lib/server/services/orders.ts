@@ -134,9 +134,9 @@ export async function markOrdersPaid(orderIds: string[]) {
     where: { id: { in: orderIds }, status: "PENDING" },
     data: { status: "CONFIRMED", paymentStatus: "PAID" },
   })
-  // Delivered COD orders: record the cash as collected.
+  // Delivered COD orders (with or without an advance paid online): record the cash as collected.
   const collected = await prisma.order.updateMany({
-    where: { id: { in: orderIds }, status: "FULFILLED", paymentStatus: "UNPAID" },
+    where: { id: { in: orderIds }, status: "FULFILLED", paymentStatus: { in: ["UNPAID", "PARTIALLY_PAID"] } },
     data: { paymentStatus: "PAID" },
   })
 

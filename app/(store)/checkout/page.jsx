@@ -134,6 +134,13 @@ export default function CheckoutPage() {
       });
       if (!active) return;
       if (result.success) {
+        // Cash on delivery chosen, but an item doesn't allow it: switch to online payment
+        // (this refetches the summary with the prepaid discount).
+        if (paymentMethod === "cod" && !result.summary.codAvailable) {
+          setPaymentMethod("prepaid");
+          setStorePaymentMethod("prepaid");
+          return;
+        }
         setSummary(result.summary);
         setSummaryError("");
       } else {
@@ -145,7 +152,7 @@ export default function CheckoutPage() {
       active = false;
       clearTimeout(timer);
     };
-  }, [lines, paymentMethod, promoCode, form.state]);
+  }, [lines, paymentMethod, promoCode, form.state, setStorePaymentMethod]);
 
   // Meta InitiateCheckout: once per page load, as soon as the shopper (guest or logged in)
   // sees a priced checkout. Reloads within 30 min are de-duplicated inside trackInitiateCheckout.
@@ -241,8 +248,11 @@ export default function CheckoutPage() {
     };
     flushAnalytics();
 
+    // Cash on delivery: with an advance (Admin → product → Cash on delivery) the shopper pays
+    // just the advance through Razorpay; without one the order is placed straight away.
+    const isCod = paymentMethod === "cod";
     try {
-      if (paymentMethod === "cod") {
+      if (isCod && !(summary.codAdvance > 0)) {
         const result = await placeOrderAction(payload);
         if (!result.success) {
           setFormError(result.message);
@@ -269,7 +279,7 @@ export default function CheckoutPage() {
           amount: rzp.amount,
           currency: rzp.currency,
           name: "Pubesto",
-          description: "Order payment",
+          description: isCod ? "Cash on delivery advance" : "Order payment",
           order_id: rzp.razorpayOrderId,
           prefill: {
             name: form.name.trim(),
@@ -319,7 +329,11 @@ export default function CheckoutPage() {
           <h1>Thank you! Your order is placed.</h1>
           <p>
             Order <b>{placed.reference}</b> · {formatINR(placed.total)}
-            {placed.paymentMethod === "cod" ? " · Pay on delivery" : " · Paid online"}
+            {placed.paymentMethod !== "cod"
+              ? " · Paid online"
+              : placed.codAdvancePaid > 0
+                ? ` · ${formatINR(placed.codAdvancePaid)} paid online, ${formatINR(Math.max(0, placed.total - placed.codAdvancePaid))} on delivery`
+                : " · Pay on delivery"}
           </p>
           <p className="pb-checkout-muted">
             {form.email.trim()
@@ -445,16 +459,21 @@ export default function CheckoutPage() {
                 <strong>Pay online</strong>
                 <small>UPI, cards &amp; netbanking</small>
               </button>
-              {/* Cash on delivery is turned off for now. Uncomment to bring it back.
-              <button
-                type="button"
-                className={`pb-pay-option ${paymentMethod === "cod" ? "is-active" : ""}`}
-                onClick={() => choosePayment("cod")}
-              >
-                <strong>Cash on delivery</strong>
-                <small>Pay when it arrives</small>
-              </button>
-              */}
+              {/* Only when every item allows it (Admin → product → Cash on delivery). */}
+              {summary?.codAvailable ? (
+                <button
+                  type="button"
+                  className={`pb-pay-option ${paymentMethod === "cod" ? "is-active" : ""}`}
+                  onClick={() => choosePayment("cod")}
+                >
+                  <strong>Cash on delivery</strong>
+                  <small>
+                    {summary.codAdvance > 0
+                      ? `Pay ${formatINR(summary.codAdvance)} now, rest on delivery`
+                      : "Pay when it arrives"}
+                  </small>
+                </button>
+              ) : null}
             </div>
           </section>
         </div>
@@ -525,6 +544,12 @@ export default function CheckoutPage() {
                   {summary.shipping === 0 ? <span style={{ color: "var(--pb-sea)", fontWeight: 700 }}>FREE</span> : <span>{formatINR(summary.shipping)}</span>}
                 </div>
                 <div className="pb-bill-row is-total"><span>To pay</span><span>{formatINR(summary.total)}</span></div>
+                {paymentMethod === "cod" && summary.codAdvance > 0 ? (
+                  <>
+                    <div className="pb-bill-row"><span>Pay now (online advance)</span><span>{formatINR(summary.payNow)}</span></div>
+                    <div className="pb-bill-row"><span>Pay on delivery</span><span>{formatINR(summary.payOnDelivery)}</span></div>
+                  </>
+                ) : null}
                 <p className="pb-checkout-muted" style={{ margin: "6px 0 0" }}>Prices include GST.</p>
               </div>
             ) : summaryError ? (
@@ -537,11 +562,18 @@ export default function CheckoutPage() {
 
             <button className="pb-checkout-btn" type="submit" disabled={isPlacing || !summary}>
               <span>
-                {summary ? formatINR(summary.total) : "—"}
-                <small>Total</small>
+                {summary ? formatINR(paymentMethod === "cod" ? summary.payNow || summary.total : summary.total) : "—"}
+                <small>{paymentMethod === "cod" && summary?.codAdvance > 0 ? "Pay now" : "Total"}</small>
               </span>
               <span>
-                {isPlacing ? "Processing…" : paymentMethod === "cod" ? "Place order" : "Pay now"} <ChevronRight size={20} />
+                {isPlacing
+                  ? "Processing…"
+                  : paymentMethod !== "cod"
+                    ? "Pay now"
+                    : summary?.codAdvance > 0
+                      ? "Pay advance"
+                      : "Place order"}{" "}
+                <ChevronRight size={20} />
               </span>
             </button>
             <p className="pb-checkout-trust">

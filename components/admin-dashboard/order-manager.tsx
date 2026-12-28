@@ -82,8 +82,11 @@ function filterLabel(filter: OrderFilter) {
 
 function paymentLabel(order: Pick<AdminOrderListItem, "status" | "paymentStatus" | "paymentMethod">) {
   if (order.paymentStatus === "REFUNDED") return "Refunded"
-  if (order.status === "CANCELLED") return order.paymentStatus === "PAID" ? "Refund due" : "Voided"
+  if (order.status === "CANCELLED") {
+    return order.paymentStatus === "PAID" || order.paymentStatus === "PARTIALLY_PAID" ? "Refund due" : "Voided"
+  }
   if (order.paymentStatus === "PAID") return "Paid"
+  if (order.paymentStatus === "PARTIALLY_PAID") return "COD · advance paid"
   return order.paymentMethod === "COD" ? "COD · due" : "Payment pending"
 }
 

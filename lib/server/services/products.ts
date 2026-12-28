@@ -140,6 +140,8 @@ export async function createProduct(input: ProductInput) {
       taxRate: new Prisma.Decimal(product.taxRate ?? 18),
       hsnCode: product.hsnCode || null,
       isTaxExempt: product.isTaxExempt ?? false,
+      codEnabled: product.codEnabled ?? false,
+      codAdvanceAmount: new Prisma.Decimal(product.codAdvanceAmount ?? 0),
       details: product.details.length > 0
         ? (product.details as Prisma.InputJsonValue)
         : Prisma.JsonNull,
@@ -268,6 +270,10 @@ export async function updateProduct(productId: string, input: ProductInput) {
         taxRate: new Prisma.Decimal(product.taxRate ?? 18),
         hsnCode: product.hsnCode || null,
         isTaxExempt: product.isTaxExempt ?? false,
+        ...(product.codEnabled !== undefined ? { codEnabled: product.codEnabled } : {}),
+        ...(product.codAdvanceAmount !== undefined
+          ? { codAdvanceAmount: new Prisma.Decimal(product.codAdvanceAmount) }
+          : {}),
         details: product.details.length > 0
           ? (product.details as Prisma.InputJsonValue)
           : Prisma.JsonNull,
@@ -353,6 +359,15 @@ export async function deleteProducts(productIds: string[]) {
 
   return prisma.product.deleteMany({
     where: { id: { in: productIds } },
+  })
+}
+
+/** Admin → Products list: turn cash on delivery on or off for one or more products. */
+export async function updateProductsCod(productIds: string[], codEnabled: boolean) {
+  await assertPermission("products.manage")
+  return getPrisma().product.updateMany({
+    where: { id: { in: productIds } },
+    data: { codEnabled },
   })
 }
 
@@ -449,6 +464,8 @@ export async function duplicateProduct(productId: string) {
       taxRate: source.taxRate,
       hsnCode: source.hsnCode,
       isTaxExempt: source.isTaxExempt,
+      codEnabled: source.codEnabled,
+      codAdvanceAmount: source.codAdvanceAmount,
       collections: {
         create: source.collections.map(({ collectionId }, position) => ({ collectionId, position })),
       },

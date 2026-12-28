@@ -5,7 +5,7 @@ import { after } from "next/server"
 import { z } from "zod"
 
 import { Prisma } from "@/generated/prisma/client"
-import { formatOrderReference } from "@/lib/checkout-rules"
+import { formatOrderReference, isPrepaidMethod } from "@/lib/checkout-rules"
 import { getPrisma } from "@/lib/server/db"
 import { notifyOrderEvent } from "@/lib/server/notifications"
 import {
@@ -18,6 +18,7 @@ import {
   calculateCheckoutSummary,
   CheckoutError,
   placeStorefrontOrder,
+  razorpayPlacementOptions,
   verifyPromoCode,
   type CheckoutSummary,
 } from "@/lib/server/services/checkout"
@@ -32,7 +33,15 @@ import {
 } from "@/lib/validations/checkout"
 
 export type PlaceOrderResult =
-  | { success: true; orderId: string; number: number; reference: string; total: number }
+  | {
+      success: true
+      orderId: string
+      number: number
+      reference: string
+      total: number
+      /** Advance paid online on a cash-on-delivery order (0 otherwise). */
+      codAdvancePaid: number
+    }
   | { success: false; message: string }
 
 export type CreateRazorpayOrderResult =
@@ -137,8 +146,9 @@ export async function getCheckoutSummaryAction(input: unknown): Promise<Checkout
 
 /**
  * Validates the checkout, fixes the payable amount server-side and opens a
- * Razorpay order. The checkout details are kept so the webhook can still
- * create the order if the shopper closes the tab after paying.
+ * Razorpay order: the full total when prepaid, or the advance on a cash-on-delivery
+ * order (Admin → product → Cash on delivery). The checkout details are kept so the
+ * webhook can still create the order if the shopper closes the tab after paying.
  */
 export async function createRazorpayOrderAction(input: unknown): Promise<CreateRazorpayOrderResult> {
   const result = checkoutInputSchema.safeParse(input)
@@ -147,20 +157,31 @@ export async function createRazorpayOrderAction(input: unknown): Promise<CreateR
   }
 
   try {
-    const data = { ...result.data, paymentMethod: "prepaid" }
+    const cod = !isPrepaidMethod(result.data.paymentMethod)
+    const data = { ...result.data, paymentMethod: cod ? "cod" : "prepaid" }
     const summary = await calculateCheckoutSummary(data)
     if (summary.total <= 0) {
       return { success: false, message: "Order amount must be greater than zero." }
     }
+    if (cod && !summary.codAvailable) {
+      return {
+        success: false,
+        message: `Cash on delivery isn't available for ${summary.codUnavailableItems.join(", ")}. Please pay online.`,
+      }
+    }
+    if (cod && summary.codAdvance <= 0) {
+      return { success: false, message: "No advance is needed for this order. Please place it again." }
+    }
 
     const keyId = getRazorpayKeyId()
     const rzpOrder = await createRazorpayOrder({
-      amountInRupees: summary.total,
+      amountInRupees: summary.payNow,
       receipt: `pubesto_${Date.now()}`,
       notes: {
         email: data.email || "",
         phone: data.phone,
         customer: `${data.firstName} ${data.lastName}`.trim(),
+        payment: cod ? `COD advance (order total ${summary.total})` : "Prepaid",
       },
     })
 
@@ -171,7 +192,7 @@ export async function createRazorpayOrderAction(input: unknown): Promise<CreateR
       data: {
         razorpayOrderId: rzpOrder.id,
         payload: { ...data, _meta } as unknown as Prisma.InputJsonValue,
-        amount: new Prisma.Decimal(summary.total),
+        amount: new Prisma.Decimal(summary.payNow),
       },
     })
 
@@ -225,17 +246,20 @@ export async function confirmRazorpayOrderAction(input: unknown): Promise<PlaceO
       where: { razorpayOrderId: result.data.razorpayOrderId },
       select: { id: true },
     })
-    const order = await placeStorefrontOrder(checkout, {
-      status: "CONFIRMED",
-      paymentStatus: "PAID",
-      paymentMethod: "RAZORPAY",
-      paymentDetails: {
-        razorpayOrderId: result.data.razorpayOrderId,
-        razorpayPaymentId: result.data.razorpayPaymentId,
-        razorpaySignature: result.data.razorpaySignature,
-        paidAt: new Date().toISOString(),
-      },
-    })
+    // Prepaid: paid in full. Cash on delivery: the advance was paid, the rest is due on delivery.
+    const order = await placeStorefrontOrder(
+      checkout,
+      razorpayPlacementOptions(
+        checkout,
+        {
+          razorpayOrderId: result.data.razorpayOrderId,
+          razorpayPaymentId: result.data.razorpayPaymentId,
+          razorpaySignature: result.data.razorpaySignature,
+          paidAt: new Date().toISOString(),
+        },
+        pending ? Number(pending.amount) : undefined,
+      ),
+    )
     await prisma.pendingCheckout.deleteMany({ where: { razorpayOrderId: result.data.razorpayOrderId } })
 
     if (!existing) {
@@ -253,6 +277,7 @@ export async function confirmRazorpayOrderAction(input: unknown): Promise<PlaceO
       number: order.number,
       reference: formatOrderReference(order.number),
       total: order.total,
+      codAdvancePaid: order.codAdvancePaid,
     }
   } catch (error) {
     if (error instanceof CheckoutError) {
@@ -266,7 +291,7 @@ export async function confirmRazorpayOrderAction(input: unknown): Promise<PlaceO
   }
 }
 
-/** Places a cash-on-delivery order. */
+/** Places a cash-on-delivery order that needs no advance (with an advance, Razorpay is used). */
 export async function placeOrderAction(input: unknown): Promise<PlaceOrderResult> {
   const result = checkoutInputSchema.safeParse(input)
   if (!result.success) {
@@ -291,6 +316,7 @@ export async function placeOrderAction(input: unknown): Promise<PlaceOrderResult
       number: order.number,
       reference: formatOrderReference(order.number),
       total: order.total,
+      codAdvancePaid: order.codAdvancePaid,
     }
   } catch (error) {
     if (error instanceof CheckoutError) return { success: false, message: error.message }

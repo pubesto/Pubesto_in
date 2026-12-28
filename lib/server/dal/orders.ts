@@ -27,6 +27,8 @@ export type AdminOrderListItem = {
   reference: string
   paymentStatus: string
   paymentMethod: string | null
+  /** Advance paid online on a cash-on-delivery order; the rest (total − advance) is due on delivery. */
+  codAdvancePaid: number
 }
 
 export type AdminOrderMetrics = {
@@ -126,6 +128,7 @@ function mapOrder(order: {
   legacyName: string | null
   paymentStatus: string
   paymentMethod: string | null
+  codAdvancePaid: { toString(): string }
 }): AdminOrderListItem {
   return {
     id: order.id,
@@ -140,6 +143,7 @@ function mapOrder(order: {
     reference: order.legacyName ?? formatOrderReference(order.number),
     paymentStatus: order.paymentStatus,
     paymentMethod: order.paymentMethod,
+    codAdvancePaid: Number(order.codAdvancePaid),
   }
 }
 
@@ -161,6 +165,7 @@ export async function listOrdersForAdmin(): Promise<AdminOrderDashboard> {
       legacyName: true,
       paymentStatus: true,
       paymentMethod: true,
+      codAdvancePaid: true,
     },
   })
   const mappedOrders = orders.map(mapOrder)

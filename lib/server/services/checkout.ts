@@ -231,18 +231,50 @@ export type PlacedOrder = {
   userId: string | null
   email: string
   total: number
+  /** Advance paid online on a cash-on-delivery order (0 otherwise). */
+  codAdvancePaid: number
+}
+
+export type RazorpayPaymentDetails = {
+  razorpayOrderId?: string
+  razorpayPaymentId?: string
+  razorpaySignature?: string
+  paidAt?: string
 }
 
 export type PlaceOrderOptions = {
   status?: "PENDING" | "CONFIRMED"
   paymentMethod?: string
-  paymentStatus?: "UNPAID" | "PAID"
-  paymentDetails?: {
-    razorpayOrderId?: string
-    razorpayPaymentId?: string
-    razorpaySignature?: string
-    paidAt?: string
+  paymentStatus?: "UNPAID" | "PARTIALLY_PAID" | "PAID"
+  paymentDetails?: RazorpayPaymentDetails
+  /** Cash on delivery: the advance the shopper already paid online. */
+  codAdvancePaid?: number
+}
+
+/**
+ * How a verified Razorpay payment becomes an order. A prepaid checkout is paid in full;
+ * a cash-on-delivery checkout paid only the advance, and the rest is due on delivery.
+ * Shared by the checkout confirmation and the Razorpay webhook.
+ */
+export function razorpayPlacementOptions(
+  checkout: CheckoutInput,
+  paymentDetails: RazorpayPaymentDetails,
+  amountPaid: number | undefined,
+): PlaceOrderOptions {
+  if (isPrepaidMethod(checkout.paymentMethod)) {
+    return { status: "CONFIRMED", paymentStatus: "PAID", paymentMethod: "RAZORPAY", paymentDetails }
   }
+  return {
+    status: "PENDING",
+    paymentStatus: "PARTIALLY_PAID",
+    paymentMethod: "COD",
+    paymentDetails,
+    codAdvancePaid: amountPaid,
+  }
+}
+
+function roundMoney(value: number) {
+  return Math.round(value * 100) / 100
 }
 
 export type CheckoutSummary = {
@@ -257,6 +289,16 @@ export type CheckoutSummary = {
   shippingLabel: string
   tax: number
   total: number
+  /** Every item allows cash on delivery (Admin → product → Cash on delivery). */
+  codAvailable: boolean
+  /** Items that don't allow cash on delivery (empty when codAvailable). */
+  codUnavailableItems: string[]
+  /** Advance to pay online for a cash-on-delivery order (per-unit advance × quantity, at most the total). */
+  codAdvance: number
+  /** Amount charged online now: the full total when prepaid, the advance when cash on delivery. */
+  payNow: number
+  /** Amount collected in cash on delivery (0 when prepaid). */
+  payOnDelivery: number
   lines: {
     productId: string
     variantId: string
@@ -341,6 +383,21 @@ async function priceCheckout(tx: Prisma.TransactionClient, input: CheckoutInput,
   const shipping = freeShipping ? 0 : shippingRule.price
   const total = Math.max(0, subtotal - discount + shipping)
 
+  // Cash on delivery is offered only when every item allows it. The advance is set per
+  // unit by the admin and is paid online before the order is placed.
+  const codUnavailableItems = [...merged.values()]
+    .filter(({ line }) => !line.product!.codEnabled)
+    .map(({ line }) => labelOf(line))
+  const codAvailable = codUnavailableItems.length === 0
+  const codAdvanceSum = [...merged.values()].reduce(
+    (sum, { line, quantity }) => sum + Number(line.product!.codAdvanceAmount ?? 0) * quantity,
+    0,
+  )
+  const codAdvance = roundMoney(Math.min(Math.max(0, codAdvanceSum), total))
+  const prepaid = isPrepaidMethod(paymentMethod)
+  const payNow = prepaid ? total : codAdvance
+  const payOnDelivery = roundMoney(total - payNow)
+
   // Spread the discount across lines so GST is computed on what was paid.
   const factor = subtotal > 0 ? (subtotal - discount) / subtotal : 1
 
@@ -393,6 +450,11 @@ async function priceCheckout(tx: Prisma.TransactionClient, input: CheckoutInput,
       shippingLabel: freeShipping ? "Free Shipping (code)" : shippingRule.label,
       tax: Number(tax.toFixed(2)),
       total,
+      codAvailable,
+      codUnavailableItems,
+      codAdvance,
+      payNow,
+      payOnDelivery,
       lines: items.map(({ productId, variantId, title, sku, quantity, unitPrice, lineTotal }) => ({
         productId,
         variantId,
@@ -470,13 +532,33 @@ export async function placeStorefrontOrder(
     if (options?.paymentDetails?.razorpayOrderId) {
       const already = await tx.order.findUnique({
         where: { razorpayOrderId: options.paymentDetails.razorpayOrderId },
-        select: { id: true, number: true, userId: true, email: true, total: true },
+        select: { id: true, number: true, userId: true, email: true, total: true, codAdvancePaid: true },
       })
       if (already) return already
     }
 
     const priced = await priceCheckout(tx, input, paymentMethod)
     const { summary, items, promo, gst, taxContext } = priced
+
+    // Cash on delivery: every item must allow it, and any advance must already be paid.
+    let paymentStatus = options?.paymentStatus ?? "UNPAID"
+    let codAdvancePaid = 0
+    if (!isPrepaidMethod(paymentMethod)) {
+      const alreadyPaid = paymentStatus !== "UNPAID"
+      if (!summary.codAvailable && !alreadyPaid) {
+        throw new CheckoutError(
+          `Cash on delivery isn't available for ${summary.codUnavailableItems.join(", ")}. Please pay online.`,
+        )
+      }
+      codAdvancePaid = roundMoney(options?.codAdvancePaid ?? (alreadyPaid ? summary.codAdvance : 0))
+      if (!alreadyPaid && summary.codAdvance > 0) {
+        throw new CheckoutError(
+          `Pay the ₹${summary.codAdvance.toLocaleString("en-IN")} advance online to place a cash on delivery order.`,
+        )
+      }
+      // The advance covered everything (e.g. a promo brought the total down): nothing due.
+      if (alreadyPaid) paymentStatus = codAdvancePaid >= summary.total ? "PAID" : "PARTIALLY_PAID"
+    }
 
     const customerName = `${input.firstName} ${input.lastName}`.trim()
     const shippingAddress = {
@@ -502,7 +584,8 @@ export async function placeStorefrontOrder(
         email: orderEmail,
         phone: input.phone,
         status: options?.status ?? "PENDING",
-        paymentStatus: options?.paymentStatus ?? "UNPAID",
+        paymentStatus,
+        codAdvancePaid: new Prisma.Decimal(codAdvancePaid),
         razorpayOrderId: options?.paymentDetails?.razorpayOrderId ?? null,
         razorpayPaymentId: options?.paymentDetails?.razorpayPaymentId ?? null,
         source: "STOREFRONT",
@@ -543,7 +626,7 @@ export async function placeStorefrontOrder(
           })),
         },
       },
-      select: { id: true, number: true, userId: true, email: true, total: true },
+      select: { id: true, number: true, userId: true, email: true, total: true, codAdvancePaid: true },
     })
 
     // Reserve stock now; fulfilment skips the decrement for STOREFRONT orders.
@@ -641,6 +724,7 @@ export async function placeStorefrontOrder(
     userId: placed.userId,
     email: placed.email,
     total: Number(placed.total),
+    codAdvancePaid: Number(placed.codAdvancePaid),
   }
 }
 

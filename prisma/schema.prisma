@@ -217,6 +217,10 @@ model Product {
   taxRate     Decimal?                @default(18.00) @db.Decimal(5, 2)
   hsnCode     String?
   isTaxExempt Boolean                 @default(false)
+  /// Admin → product → Cash on delivery: whether shoppers may choose COD for this product.
+  codEnabled  Boolean                 @default(false)
+  /// Amount per unit paid online up front on a COD order (0 = nothing up front).
+  codAdvanceAmount Decimal            @default(0) @db.Decimal(12, 2)
   category    Category?               @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   variants    ProductVariant[]
   images      ProductImage[]
@@ -341,8 +345,11 @@ model Order {
   customerNote    String?
   source          String      @default("ADMIN")
   analyticsSessionId String?
-  /// UNPAID | PAID | REFUNDED. COD orders stay UNPAID until delivered.
+  /// UNPAID | PARTIALLY_PAID | PAID | REFUNDED. COD orders stay UNPAID (or PARTIALLY_PAID
+  /// when an advance was paid online) until the cash is collected on delivery.
   paymentStatus   String      @default("UNPAID")
+  /// Advance paid online (Razorpay) on a cash-on-delivery order; the rest is due on delivery.
+  codAdvancePaid  Decimal     @default(0) @db.Decimal(12, 2)
   razorpayOrderId String?     @unique
   razorpayPaymentId String?
   courier         String?

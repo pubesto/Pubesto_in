@@ -48,7 +48,7 @@ const faqData = [
       },
       {
         q: "Do you offer Cash on Delivery (COD)?",
-        a: "To ensure the fastest dispatch times and secure contactless delivery, we operate as a 100% prepaid store. We accept all major secure payment methods, including UPI (Google Pay, PhonePe, Paytm), Net Banking, and major Debit/Credit Cards."
+        a: "Cash on delivery is available on selected products. If every item in your order supports it, you'll see the option at checkout; some products ask for a small advance paid online, with the rest paid in cash on delivery. Paying fully online with UPI, Net Banking or Debit/Credit Cards gets you an extra 10% off."
       },
       {
         q: "Can I modify or cancel my order after placing it?",

@@ -129,6 +129,7 @@ async function loadOrderSnapshot(orderId: string): Promise<OrderSnapshot | null>
       tax: true,
       total: true,
       paymentMethod: true,
+      codAdvancePaid: true,
       shippingMethod: true,
       shippingAddress: true,
       courier: true,
@@ -160,6 +161,7 @@ async function loadOrderSnapshot(orderId: string): Promise<OrderSnapshot | null>
     tax: Number(order.tax),
     total: Number(order.total),
     paymentMethod: order.paymentMethod,
+    codAdvancePaid: Number(order.codAdvancePaid),
     shippingMethod: order.shippingMethod,
     createdAt: order.createdAt,
     items: order.items.map((item) => ({

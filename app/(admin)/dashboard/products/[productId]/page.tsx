@@ -82,6 +82,8 @@ export default async function EditProductPage({
               taxRate: String(product.taxRate ?? 18),
               hsnCode: product.hsnCode ?? "",
               isTaxExempt: product.isTaxExempt ?? false,
+              codEnabled: product.codEnabled,
+              codAdvanceAmount: String(product.codAdvanceAmount),
             }}
           />
         </SidebarInset>

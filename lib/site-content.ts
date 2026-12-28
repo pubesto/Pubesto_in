@@ -641,7 +641,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
                 "Shipping charges are non-refundable.",
                 "Once the product is picked up, refunds are initiated within 3 working days:",
                 "Refund to the original payment method",
-                "Cash on delivery orders placed earlier: Refund processed via Razorpay link sent to the registered email ID",
+                "Cash on delivery orders: Any advance paid online goes back to the original payment method; other refunds are processed via a Razorpay link sent to the registered email ID",
               ),
             ],
           },
